@@ -43,7 +43,7 @@ void main(){
       vec2 f = vec2(fract(a) - 0.5, fract(lr) - 0.5);
       float streak = exp(-f.x * f.x * 60.0) * smoothstep(0.5, 0.0, abs(f.y)) ;
       float tw = 0.4 + 0.6 * hash12(cell + 3.1);
-      col += mix(uPal[4], pal(h * 3.0), 0.5) * streak * tw * smoothstep(R0, R0 + 0.35, r) * (0.10 + uEnergy * 0.35 + uDrop * 0.8) * (1.0 - fl * 0.25);
+      col += mix(uPal[4], pal(h * 3.0), 0.5) * streak * tw * smoothstep(R0, R0 + 0.35, r) * (0.10 + uEnergy * 0.35 + uDrop * 0.45) * (1.0 - fl * 0.25);
     }
   }
   // god rays
@@ -52,7 +52,7 @@ void main(){
     float fi = float(i);
     rays += pow(0.5 + 0.5 * sin(ang * (7.0 + fi * 5.0) + uTime * (0.2 + fi * 0.13) * (mod(fi, 2.0) * 2.0 - 1.0)), 6.0);
   }
-  col += pal(0.15 + uTime * 0.02) * rays * exp(-max(r - R0, 0.0) * 2.4) * smoothstep(R0, R0 + 0.05, r) * (0.025 + uEnergy * 0.06 + uDrop * 0.2);
+  col += pal(0.15 + uTime * 0.02) * rays * exp(-max(r - R0, 0.0) * 2.4) * smoothstep(R0, R0 + 0.05, r) * (0.025 + uEnergy * 0.06 + uDrop * 0.12);
   col += uPal[1] * exp(-max(r - R0, 0.0) * 4.5) * smoothstep(R0 - 0.02, R0 + 0.02, r) * (0.05 + uBass * 0.14);
 
   // --- echo rings (history layers)
@@ -63,7 +63,7 @@ void main(){
     s = pow(s, 1.35);
     float R = R0 + 0.012 + s * (0.20 + 0.045 * fi) * (1.0 + uIntensity * 0.35);
     float d = r - R;
-    vec3 c = pal(0.08 + fi * 0.13 + uTime * 0.015);
+    vec3 c = mix(neon(0.08 + fi * 0.16 + uTime * 0.015), uPal[4], 0.18 * (1.0 - fi / 5.0));
     float fade = 1.0 - fi * 0.13;
     float inside = smoothstep(R0, R0 + 0.004, r) * smoothstep(0.003, -0.003, d);
     col += c * inside * (0.035 + 0.02 * (1.0 - fi / 5.0)) * fade;
@@ -98,7 +98,7 @@ void main(){
       auv = rot(uArtSpin) * auv;
       auv = auv + 0.5;
       core = texture(uArt, vec2(auv.x, 1.0 - auv.y)).rgb;
-      core = pow(core, vec3(2.2)) * (0.75 + uBass * 0.35 + uDrop * 0.8);
+      core = pow(core, vec3(2.2)) * (0.75 + uBass * 0.3 + uDrop * 0.35);
       core *= 1.0 - smoothstep(coreR * 0.75, coreR, r) * 0.35;
     } else {
       float n = fbm(vec3(uv * 6.0, uTime * 0.15));
@@ -114,7 +114,9 @@ void main(){
   // drop shockwave
   if (uShock > 0.001) {
     float sr = R0 + (1.0 - uShock) * 1.4;
-    col += mix(uPal[4], uPal[2], 0.4) * exp(-abs(r - sr) * 40.0) * uShock * 2.5;
+    // a crisp ring with a soft wake, fading as it expands (no full-frame white haze)
+    float fade = uShock * uShock;
+    col += mix(uPal[4], uPal[2], 0.35) * (exp(-abs(r - sr) * 140.0) * 1.8 + exp(-max(sr - r, 0.0) * 9.0) * step(r, sr) * 0.12) * fade;
   }
   o = vec4(col, 1.0);
 }`;

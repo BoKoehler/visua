@@ -55,6 +55,8 @@ export class Director {
     const pool = MOODS[f.sectionLabel];
     if (pool && !pool.includes(this.r.currentName)) this.go(this.pick(f.sectionLabel), 'glitch', 0.45, f.t);
     else this.r.cut(false);
+    // a seek is not an edit decision: let the next real boundary (e.g. a drop 2 s later) still cut
+    this.lastSwitch = f.t - 5;
   }
 
   update(f) {
@@ -63,7 +65,7 @@ export class Director {
     if (f.seekHit) { this.seeked(f); return; }
     if (f.downbeat) this.barsSinceSwitch++;
     if (f.dropHit) {
-      if (this.auto && t - this.lastSwitch > 3) this.go(this.pick('DROP'), 'cut', 0, t);
+      if (this.auto && t - this.lastSwitch > 1.5) this.go(this.pick('DROP'), 'cut', 0, t);
       else this.r.cut(true);
       return;
     }

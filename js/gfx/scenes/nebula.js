@@ -73,15 +73,16 @@ void main(){
   vec3 tA = shape(uShapeA, h, h2), tB = shape(uShapeB, h, h2);
   vec3 target = mix(tA, tB, uMorph);
   // each particle listens to one band: it rides out along the surface normal with that band
-  float swell = 1.0 + uBass * 0.06 + uDrop * 0.3;
+  // builds charge the form: it contracts into a dense, fast-spinning core that the drop detonates
+  float swell = (1.0 + uBass * 0.06 + uDrop * 0.3) * (1.0 - uTension * 0.5);
   target = target * swell + normalize(target + vec3(1e-4)) * s * (0.3 + 0.35 * uIntensity);
   vec3 p = P.xyz, v = V.xyz;
   vec3 n = normalize(p + vec3(1e-4));
-  vec3 force = (target - p) * (4.0 + uIntensity * 3.0) * (1.0 - uTension * 0.5) * (1.0 - uDrop * 0.7);
-  force += curlNoise(p * 0.55 + vec3(0.0, uSimT * 0.07, uSimT * 0.03)) * (0.35 + uEnergy * 0.9 + uHigh * 0.6 + uTension * 1.6);
+  vec3 force = (target - p) * (4.0 + uIntensity * 3.0 + uTension * 3.0) * (1.0 - uDrop * 0.7);
+  force += curlNoise(p * 0.55 + vec3(0.0, uSimT * 0.07, uSimT * 0.03)) * (0.35 + uEnergy * 0.9 + uHigh * 0.6 + uTension * 0.5);
   force += n * uKick * (1.2 + 3.5 * s) * (0.5 + uIntensity);
   force += n * uDrop * 6.0 * (0.4 + h.y);
-  force += (-p * 1.6 + cross(vec3(0.0, 1.0, 0.0), p) * 3.5) * uTension;
+  force += cross(vec3(0.0, 1.0, 0.0), p) * 4.5 * uTension;
   force += cross(vec3(0.0, 1.0, 0.0), p) * uSnare * 1.5;
   v += force * dt;
   v *= exp(-dt * (3.2 - uDrop * 1.0));
@@ -118,7 +119,7 @@ void main(){
   vec3 c = pal(band * 0.75 + 0.05);
   c = mix(c, uPal[4], clamp(speed * 0.025 + V.w * V.w * 0.3, 0.0, 0.45));
   float fade = smoothstep(0.0, 0.15, P.w) * smoothstep(1.0, 0.85, P.w);
-  float bright = uGain * (0.25 + V.w * 1.4 + min(speed, 8.0) * 0.04) * (0.7 + uIntensity * 0.5);
+  float bright = uGain * (0.25 + V.w * 1.4 + min(speed, 8.0) * 0.04) * (0.7 + uIntensity * 0.5) * (1.0 + uTension * 0.9);
   // energy-conserving: sub-pixel points are dimmer, large points spread their energy
   bright *= clamp(px * px, 0.3, 1.0) * 4.0 / (4.0 + gl_PointSize * gl_PointSize);
   vCol = c * bright * fade;
@@ -144,6 +145,7 @@ void main(){
   float n = fbm(vec3(uv * 1.6 + uCamDir.xz * 0.3, uTime * 0.03));
   col += pal(0.1 + n * 0.3) * smoothstep(0.1, 0.9, n * 0.5 + 0.5) * 0.06 * (0.5 + uIntensity);
   col += uPal[1] * exp(-r * 3.0) * (0.05 + uBass * 0.08 + uDrop * 0.4);
+  col += mix(uPal[3], uPal[4], 0.3) * exp(-r * 5.0) * uTension * uTension * 0.22; // charging core
   // stars
   vec2 g = uv * 120.0 + uCamDir.xz * 40.0;
   vec2 id = floor(g);

@@ -33,16 +33,19 @@ void main(){
   float w = wave(wx) * (0.05 + uMid * 0.06);
   float R = uWaveR + w;
   float d = abs(r - R);
-  vec3 wc = pal(wx + uTime * 0.05);
-  col += wc * exp(-d * uRes.y * 0.7) * (0.16 + uEnergy * 0.35);
+  vec3 wc = neon(wx + uTime * 0.05);
+  col += wc * exp(-d * uRes.y * 0.7) * (0.12 + uEnergy * 0.28);
   // spectrum dots on a second ring
   float sx = abs(fract(a / TAU + 0.25) * 2.0 - 1.0);
   float s = specFast(0.02 + sx * 0.7);
   float R2 = uWaveR * 0.55 + s * 0.12;
-  col += pal(sx * 0.5 + 0.5) * exp(-abs(r - R2) * uRes.y * 0.5) * s * 0.3;
+  col += neon(sx * 0.5 + 0.5) * exp(-abs(r - R2) * uRes.y * 0.5) * s * 0.3;
   // kick flash core
   col += uPal[4] * exp(-r * 40.0) * uKick * uKick * 0.6;
-  o = vec4(min(col, vec3(2.5)), 1.0);
+  // keep hue when the feedback piles up instead of clipping to white
+  float mx = max(col.r, max(col.g, col.b));
+  col *= min(1.0, 2.2 / max(mx, 1e-3));
+  o = vec4(col, 1.0);
 }`;
 
 const DISPLAY_FS = COMMON + `
@@ -97,9 +100,10 @@ export class PrismScene {
     this.b.bind();
     this.fb.use().set(U).set({
       uPrev: this.a.tex,
-      uZoom: 1 + (0.006 + f.bass * 0.018 + f.kick * 0.02 + f.drop * 0.08 - f.tension * 0.012) * k,
+      // longer memory + stronger zoom: the rings stream outward and fill the frame like a tunnel
+      uZoom: 1 + (0.014 + f.bass * 0.02 + f.kick * 0.03 + f.drop * 0.09 - f.tension * 0.018) * k,
       uRotF: (0.002 + f.mid * 0.004 + f.tension * 0.02) * this.rotDir * k,
-      uDecay: Math.pow(0.9 - f.high * 0.015 + f.tension * 0.04, k),
+      uDecay: Math.pow(0.972 - f.high * 0.01 + f.tension * 0.012, k),
       uHue: (0.004 + f.snare * 0.03) * k,
       uWarpAmt: 0.5 + f.bass * 2.0,
       uWaveR: 0.22 + f.bass * 0.04,

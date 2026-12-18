@@ -56,7 +56,7 @@ export class Renderer {
     this.scale = settings.renderScale || 1;
     this.maxScale = 1;
     this.frameEMA = 1 / 60; this.lastScaleChange = 0;
-    this.glitchEnv = 0; this.invertEnv = 0; this.flashEnv = 0;
+    this.glitchEnv = 0; this.invertEnv = 0; this.flashEnv = 0; this.panelEnv = 0;
     this.rand = rng(1234);
     this.rollSign = 1;
     this.art = null;
@@ -107,6 +107,12 @@ export class Renderer {
 
   flash(amount) { this.flashEnv = Math.max(this.flashEnv, amount); }
 
+  // Transition light colour: the palette's accent pulled toward its highlight.
+  _tint() {
+    const P = this.palette.current;
+    return [P[9] * 0.6 + P[12] * 0.4, P[10] * 0.6 + P[13] * 0.4, P[11] * 0.6 + P[14] * 0.4];
+  }
+
   resize(w, h) {
     this.outW = w; this.outH = h;
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
@@ -119,8 +125,9 @@ export class Renderer {
     this.U.uRes = [rw, rh];
   }
 
-  uploadLyrics(canvas, visible) {
+  uploadLyrics(canvas, visible, style = 'edit') {
     this.lyricsVisible = visible;
+    this.lyricStyle = style;
     if (!visible) return;
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, this.lyricTex);
@@ -187,7 +194,7 @@ export class Renderer {
       if (tr.t >= 1 || tr.from === this.current) this.trans = null;
       else {
         tr.from.render(post.sceneB, f, U);
-        base = post.mixTransition(tr.type, tr.t, tr.seed);
+        base = post.mixTransition(tr.type, tr.t, tr.seed, this._tint());
       }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -207,7 +214,10 @@ export class Renderer {
     if (f.snareHit && f.inDrop > 0.6 && S.glitch && this.rand() < 0.35) this.glitchEnv = Math.max(this.glitchEnv, 0.45);
     this.glitchEnv *= Math.exp(-dt / 0.07);
     this.invertEnv *= Math.exp(-dt / 0.045);
-    this.flashEnv *= Math.exp(-dt / 0.12);
+    // The impact is one blown-out frame that clears within ~0.2 s; the slower f.drop envelope only
+    // drives motion (zoom, roll, shake), never exposure, so drops land hard and then read clearly.
+    this.flashEnv *= Math.exp(-dt / 0.06);
+    const hit = this.flashEnv;
     const T = this.time;
     const shakeAmp = fx * (f.drop * 0.014 + f.kick * 0.0028 * (0.3 + f.inDrop) + f.tension * 0.004 + f.snare * 0.0012 * f.inDrop);
     const shake = [
@@ -217,18 +227,24 @@ export class Renderer {
     const zoom = 1.025 + fx * (f.kick * 0.022 * (0.35 + f.intensity) + f.drop * 0.07 + f.beatPulse * 0.004 - f.tension * 0.012);
     const roll = fx * (f.drop * 0.035 * this.rollSign + f.tension * Math.sin(T * 9) * 0.006);
     const reduce = S.reduceFlash ? 0.25 : 1;
-    const flashAmt = (f.drop * 0.08 + this.flashEnv * 0.85 + f.barPulse * 0.05 * f.inDrop * fx) * reduce * S.flashes;
+    const flashAmt = Math.min(1, (hit * 0.92 + f.barPulse * 0.025 * f.inDrop * fx) * reduce * S.flashes);
     const P = this.palette.current;
-    const flash = [(P[12] * 0.7 + P[9] * 0.3) * flashAmt, (P[13] * 0.7 + P[10] * 0.3) * flashAmt, (P[14] * 0.7 + P[11] * 0.3) * flashAmt];
+    // near-white with a breath of the palette highlight
+    const fc = [0.82 + P[12] * 0.18, 0.82 + P[13] * 0.18, 0.82 + P[14] * 0.18];
+    const fm = Math.max(fc[0], fc[1], fc[2]);
+    const flash = [fc[0] / fm * flashAmt, fc[1] / fm * flashAmt, fc[2] / fm * flashAmt];
+
+    // the graded bed behind reading-style lyrics eases in and out instead of popping
+    this.panelEnv += ((this.lyricsVisible ? 1 : 0) - this.panelEnv) * (1 - Math.exp(-dt / 0.35));
 
     // --- bloom
-    const bloomTex = post.bloom(base, this.lyricsVisible ? this.lyricTex : null, 0.9, 0.85 - f.drop * 0.3);
+    const bloomTex = post.bloom(base, this.lyricsVisible ? this.lyricTex : null, this.lyricStyle === 'edit' ? 0.5 : 0.2, 0.9 - hit * 0.3);
     post.present(base, bloomTex, this.outW, this.outH, {
       uTime: T,
-      uBloomAmt: S.bloom * (0.55 + f.intensity * 0.35 + f.drop * 0.8),
-      uExposure: 1.0 + f.inDrop * 0.08 - f.tension * 0.08 + f.drop * 0.25,
+      uBloomAmt: S.bloom * (0.5 + f.intensity * 0.3 + hit * 0.6),
+      uExposure: 1.0 + f.inDrop * 0.05 - f.tension * 0.1 + hit * 0.3,
       uShake: shake, uZoom: zoom, uRoll: roll,
-      uCA: S.chroma * fx * (0.0015 + f.snare * 0.004 * (0.3 + f.intensity) + f.drop * 0.012 + f.tension * 0.004),
+      uCA: S.chroma * fx * (0.0012 + f.snare * 0.0035 * (0.3 + f.intensity) + f.drop * 0.006 + hit * 0.01 + f.tension * 0.004),
       uGrain: S.grain * 0.05,
       uVignette: 0.32,
       uGlitch: this.glitchEnv * fx * (S.reduceFlash ? 0.5 : 1),
@@ -239,9 +255,11 @@ export class Renderer {
       uBars: S.letterbox ? 0.11 : 0,
       uLyric: this.lyricTex,
       uLyricOn: this.lyricsVisible ? 1 : 0,
-      uLyricSplit: fx * (0.0008 + f.snare * 0.0025 * f.inDrop + f.drop * 0.008 + this.glitchEnv * 0.006),
-      uLyricGlow: 0.9 + f.kick * 0.3 * f.inDrop,
-      uLyricScrim: 0.5,
+      uLyricSplit: fx * (f.snare * 0.0012 * f.inDrop + hit * 0.006 + this.glitchEnv * 0.005),
+      // poster type glows; reading styles (karaoke list, subtitle line) get a darker bed, less halo
+      uLyricGlow: this.lyricStyle === 'edit' ? 0.85 + f.kick * 0.25 * f.inDrop : 0.4,
+      uLyricScrim: this.lyricStyle === 'edit' ? 0.55 + f.inDrop * 0.1 : 0.8,
+      uLyricPanel: this.lyricStyle === 'karaoke' ? [0.6 * this.panelEnv, 0] : this.lyricStyle === 'minimal' ? [0, 0.5 * this.panelEnv] : [0, 0],
       uLyricGlowColor: [P[9], P[10], P[11]],
       uLyricShake: [shake[0] * 0.6, shake[1] * 0.6],
       uLyricZoom: 1 + fx * (f.kick * 0.012 * f.inDrop + f.drop * 0.04),

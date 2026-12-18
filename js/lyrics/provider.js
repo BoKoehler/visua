@@ -3,10 +3,10 @@
 
 const API = 'https://lrclib.net/api';
 
-const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+export const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/\(.*?\)|\[.*?\]/g, '').replace(/feat\.?.*$|ft\.?.*$/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-function similarity(a, b) {
+export function similarity(a, b) {
   a = norm(a); b = norm(b);
   if (!a || !b) return 0;
   if (a === b) return 1;

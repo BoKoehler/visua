@@ -138,7 +138,10 @@ void main(){
   vec3 n = normalize(vec3((l - r) * 1.6, (b - t) * 1.6, 1.0));
   vec3 L = normalize(vec3(-0.45, 0.55, 0.7));
   vec3 base = keepHue(c) * 1.55;
+  float bl = luma(base);
+  base = max(mix(vec3(bl), base, 1.5), 0.0); // inks stay saturated where they mix
   float dens = luma(c);
+  base *= 0.3 + 0.7 * smoothstep(0.03, 0.45, dens); // thin ink falls back to the dark, filaments glow
   float diff = 0.72 + 0.4 * dot(n, L);
   float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 36.0) * smoothstep(0.03, 0.35, dens);
   // thin-film sheen on the edges of the ink
@@ -251,10 +254,12 @@ export class LiquidScene {
     // dye
     const P = U.uPal;
     for (let i = 0; i < n; i++) {
-      const t = (i / bands) * 4;
-      const ci = 1 + (Math.floor(t) % 4), cj = 1 + ((Math.floor(t) + 1) % 4), fr = t % 1;
+      // inks come from the three palette colours only: mixing in the near-white highlight is what
+      // made dense ink turn milky
+      const t = (i / bands) * 3;
+      const ci = 1 + (Math.floor(t) % 3), cj = 1 + ((Math.floor(t) + 1) % 3), fr = t % 1;
       const e = Math.hypot(this.vals[i * 3], this.vals[i * 3 + 1]) / (22 + f.intensity * 30);
-      const g = (e * 0.1 + e * e * 0.08) * (0.7 + f.intensity * 0.5) * dt * 60;
+      const g = (e * 0.06 + e * e * 0.05) * (0.75 + f.intensity * 0.25) * dt * 60;
       for (let c = 0; c < 3; c++) this.vals[i * 3 + c] = (P[ci * 3 + c] * (1 - fr) + P[cj * 3 + c] * fr) * g;
       this.rads[i] *= 1.4;
     }
@@ -281,7 +286,7 @@ export class LiquidScene {
     this.vel.reverse();
     this._pass(this.p.advect, this.vel[1], { uVelocity: this.vel[0].tex, uSource: this.vel[0].tex, uTexel: texel, uStep: step, uDissipation: Math.exp(-dt * 0.35), uCeil: 0 });
     this.vel.reverse();
-    this._pass(this.p.advect, this.dye[1], { uVelocity: this.vel[0].tex, uSource: this.dye[0].tex, uTexel: texel, uStep: step, uDissipation: Math.exp(-dt * (0.45 + (1 - f.intensity) * 0.35)), uCeil: 1.6 });
+    this._pass(this.p.advect, this.dye[1], { uVelocity: this.vel[0].tex, uSource: this.dye[0].tex, uTexel: texel, uStep: step, uDissipation: Math.exp(-dt * (0.55 + f.intensity * 0.6)), uCeil: 1.4 });
     this.dye.reverse();
 
     // --- display

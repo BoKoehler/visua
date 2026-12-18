@@ -98,6 +98,12 @@ export function fromImage(img) {
   // vibrancy-weighted ranking
   clusters.forEach((c2) => { c2.score = Math.pow(c2.hsv[1], 1.2) * Math.pow(c2.hsv[2], 0.8) * Math.sqrt(c2.n); });
   const vivid = clusters.filter((c2) => c2.hsv[1] > 0.22 && c2.hsv[2] > 0.25).sort((a, b) => b.score - a.score);
+  if (!vivid.length) {
+    // black-and-white or near-grey cover: stay monochrome, keeping only a hint of its tint
+    const dom = clusters.slice().sort((a, b) => b.n - a.n)[0].hsv;
+    const h = dom[0], sat = Math.min(0.22, dom[1]);
+    return [hsvToRgb(h, sat, 0.04), hsvToRgb(h, sat * 0.9, 0.6), hsvToRgb(h, sat * 0.7, 0.82), hsvToRgb(h, sat * 0.5, 1), hsvToRgb(h, 0.04, 1)];
+  }
   const picks = [];
   for (const c2 of vivid) {
     if (picks.every((p) => Math.min(Math.abs(p.hsv[0] - c2.hsv[0]), 1 - Math.abs(p.hsv[0] - c2.hsv[0])) > 0.06)) picks.push(c2);

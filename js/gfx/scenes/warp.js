@@ -51,20 +51,21 @@ void main(){
     // age of this ring relative to the camera (0 = just ahead)
     float ahead = (uZ - ringId * uRingGap) / 40.0;
     float s = specHist(0.02 + pow(segX, 1.2) * 0.72, clamp(ahead * 0.3, 0.0, 1.0));
-    vec3 c = pal(segX * 0.6 + ringId * 0.013);
-    float bright = 0.08 + pow(s, 1.6) * 2.6;
-    glow += c * bright * exp(-dd.x * 30.0) * 0.016 * (1.0 + uDrop * 2.0);
-    if (d < 0.002) { hit = 1.0; hitCol = dd.x < dd.y ? c * bright : c * bright * 0.06; break; }
+    vec3 c = neon(segX * 0.55 + ringId * 0.017);
+    float sv = pow(s, 1.7);
+    vec3 lit = c * (0.04 + sv * 2.3) + uPal[4] * pow(s, 4.0) * 1.4;
+    glow += lit * exp(-dd.x * 38.0) * 0.0085 * (1.0 + uDrop * 0.6);
+    if (d < 0.002) { hit = 1.0; hitCol = dd.x < dd.y ? lit : c * (0.015 + sv * 0.05); break; }
     t += max(d * 0.85, 0.01);
     if (t > 60.0) break;
   }
-  vec3 col = uPal[0] * 0.4 + glow;
-  float fog = exp(-t * 0.045);
-  col += hitCol * hit * fog * 0.5;
-  // vanishing point flare
+  vec3 col = uPal[0] * 0.35 + glow;
+  float fog = exp(-t * 0.055);
+  col += hitCol * hit * fog * 0.6;
+  // vanishing point: a small hot core, not a wash
   float vr = length(uv);
-  col += mix(uPal[4], uPal[3], 0.4) * exp(-vr * 12.0) * (0.12 + uEnergy * 0.3 + uDrop * 1.5);
-  col += uPal[2] * exp(-vr * 3.0) * 0.04;
+  col += mix(uPal[4], uPal[3], 0.35) * exp(-vr * 16.0) * (0.06 + uEnergy * 0.2 + uDrop * 0.5);
+  col += uPal[2] * exp(-vr * 3.5) * 0.025;
   o = vec4(col, 1.0);
 }`;
 

@@ -14,6 +14,7 @@ import { parseLRC } from './lyrics/lrc.js';
 import { prepareLines } from './lyrics/timing.js';
 import { readTags } from './lyrics/tags.js';
 import { findLyrics, searchLyrics, rankResults } from './lyrics/provider.js';
+import { findArtwork } from './meta/artwork.js';
 import { Timeline, fmtTime } from './ui/timeline.js';
 import { Hud } from './ui/hud.js';
 import { $, seg, range, toggle, toast, loadSettings, saveSettings, fillRange } from './ui/controls.js';
@@ -30,7 +31,7 @@ const DEFAULTS = {
   autoRes: true, renderScale: 1, locked: false,
   auto: true, cuts: true, palette: 'auto',
   lyricStyle: 'edit', lyricFont: 'anton', lyricSize: 1,
-  sens: 1, av: 0, aspect: '16:9', volume: 0.9, muted: false,
+  sens: 1, av: 0, aspect: '16:9', volume: 0.9, muted: false, online: true,
 };
 const settings = loadSettings(DEFAULTS);
 settings.locked = false;
@@ -192,6 +193,7 @@ async function resolveLyrics(tags, lrcText, duration, token) {
     if (applyLyrics(parseLRC(tags.lyrics).lines, 'embedded tags')) return;
   }
   if (!tags.title || tags.title === 'Untitled') { setLyricStatus('No lyrics — search by title in this panel'); return; }
+  if (!settings.online) { setLyricStatus('Online lookups are off — load an .lrc or turn them on below'); return; }
   setLyricStatus(`Looking up “${tags.title}” on LRCLIB…`, 'busy');
   if (lyr.abort) lyr.abort.abort();
   const ac = new AbortController();
@@ -201,6 +203,13 @@ async function resolveLyrics(tags, lrcText, duration, token) {
     if (token !== state.token) return;
     if (rec && rec.syncedLyrics && applyLyrics(parseLRC(rec.syncedLyrics).lines, 'LRCLIB')) {
       toast(`Synced lyrics found · ${rec.trackName || tags.title}`);
+      // a file without tags only had its filename to go on: adopt LRCLIB's cleaner metadata
+      if (!tags.fromTags && rec.trackName) {
+        setTrackMeta(rec.trackName, rec.artistName);
+        Object.assign(state.track, { title: rec.trackName, artist: rec.artistName, album: rec.albumName });
+        lyricR.setTitleCard({ title: rec.trackName, artist: rec.artistName, t0: 0.15 });
+        if (!state.art) lookupArt({ title: rec.trackName, artist: rec.artistName, album: rec.albumName, duration }, token);
+      }
     } else {
       setLyricStatus(rec && rec.instrumental ? 'Marked instrumental on LRCLIB' : 'No synced lyrics found — try a manual search');
     }
@@ -229,7 +238,13 @@ async function manualSearch() {
       b.disabled = !r.syncedLyrics;
       b.style.opacity = r.syncedLyrics ? 1 : 0.45;
       b.addEventListener('click', () => {
-        if (applyLyrics(parseLRC(r.syncedLyrics).lines, 'LRCLIB')) toast(`Lyrics loaded · ${r.trackName}`);
+        if (!applyLyrics(parseLRC(r.syncedLyrics).lines, 'LRCLIB')) return;
+        toast(`Lyrics loaded · ${r.trackName}`);
+        if (engine.mode === 'live') {
+          $('title').textContent = r.trackName; $('artist').textContent = r.artistName;
+          if (state.track) Object.assign(state.track, { title: r.trackName, artist: r.artistName });
+        }
+        if (!state.art) lookupArt({ title: r.trackName, artist: r.artistName, album: r.albumName, duration: r.duration }, state.token);
       });
       box.appendChild(b);
     }
@@ -278,7 +293,28 @@ function setTrackMeta(title, artist) {
   $('qArtist').value = artist || '';
 }
 
+function setArtImage(img, src) {
+  state.art = img;
+  $('art').src = src;
+  renderer.setArt(img);
+  autoPalette();
+}
+
+async function lookupArt(q, token) {
+  if (!settings.online || !q.title) return;
+  if (state.artAbort) state.artAbort.abort();
+  const ac = new AbortController();
+  state.artAbort = ac;
+  try {
+    const found = await findArtwork(q, ac.signal);
+    if (!found || token !== state.token || state.art) return;
+    setArtImage(found.img, found.url);
+    toast(`Cover art matched · ${found.album || found.title} (${found.source})`);
+  } catch (e) { /* aborted or offline: keep the key palette */ }
+}
+
 async function setArtFromBlob(blob) {
+  if (state.artAbort) state.artAbort.abort();
   if (state.artURL) URL.revokeObjectURL(state.artURL);
   state.artURL = null; state.art = null;
   $('art').removeAttribute('src');
@@ -288,9 +324,8 @@ async function setArtFromBlob(blob) {
   const img = new Image();
   img.src = url;
   try { await img.decode(); } catch (e) { URL.revokeObjectURL(url); return; }
-  state.artURL = url; state.art = img;
-  $('art').src = url;
-  renderer.setArt(img);
+  state.artURL = url;
+  setArtImage(img, url);
 }
 
 async function loadTrack({ arrayBuffer = null, name = '', buffer = null, meta = null, lrcText = null }) {
@@ -341,6 +376,7 @@ async function loadTrack({ arrayBuffer = null, name = '', buffer = null, meta = 
   }, 600);
 
   resolveLyrics(tags, lrcText, buffer.duration, token);
+  if (!tags.picture) lookupArt({ title: tags.title, artist: tags.artist, album: tags.album, duration: buffer.duration }, token);
 
   // offline song map
   showProgress('Reading the song', 0.05);
@@ -582,6 +618,7 @@ for (const [id, p] of Object.entries(PRESETS)) addPal(id, p.name, p.colors);
 palButtons[settings.palette]?.classList.add('on');
 
 const autoCtl = toggle($('optAuto'), settings.auto, (v) => setAuto(v));
+toggle($('optOnline'), settings.online, (v) => { settings.online = v; persist(); });
 toggle($('optCuts'), settings.cuts, (v) => { settings.cuts = v; director.cameraCuts = v; persist(); });
 const pct = (v) => `${Math.round(v * 100)}%`;
 range($('optFx'), settings.fx, (v) => { settings.fx = v; persist(); }, $('oFx'), pct);
@@ -729,7 +766,7 @@ function frame(now) {
   director.update(f);
 
   const visible = lyricR.draw(lyricTime(), f);
-  renderer.uploadLyrics(lyricR.canvas, visible);
+  renderer.uploadLyrics(lyricR.canvas, visible, lyricR.style);
   renderer.render(f, dt);
 
   colorAcc += dt;

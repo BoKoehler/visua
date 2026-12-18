@@ -40,6 +40,15 @@ vec3 pal(float t){
   if (t < 3.0) return mix(c, d, smoothstep(0.0,1.0,t-2.0));
   return mix(d, a, smoothstep(0.0,1.0,t-3.0));
 }
+// saturated cycle through the three palette colours only (the near-white highlight is kept for peaks)
+vec3 neon(float t){
+  t = fract(t) * 3.0;
+  vec3 c = t < 1.0 ? mix(uPal[1], uPal[2], smoothstep(0.0, 1.0, t))
+         : t < 2.0 ? mix(uPal[2], uPal[3], smoothstep(0.0, 1.0, t - 1.0))
+         : mix(uPal[3], uPal[1], smoothstep(0.0, 1.0, t - 2.0));
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return max(mix(vec3(l), c, 1.3), 0.0);
+}
 // non-cyclic ramp bg -> primary -> secondary -> accent -> highlight
 vec3 ramp(float t){
   t = clamp(t, 0.0, 1.0) * 4.0;

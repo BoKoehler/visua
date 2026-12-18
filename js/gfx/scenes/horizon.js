@@ -86,16 +86,18 @@ void main(){
   vec2 d = vec2((uv.x - sc.x) * ar, uv.y - sc.y);
   float r = length(d);
   float sy = (uv.y - sc.y) / uSunR; // -1 bottom .. 1 top
-  vec3 sunCol = mix(uPal[2], uPal[4], smoothstep(-0.9, 0.9, sy));
-  sunCol = mix(sunCol, uPal[3], smoothstep(0.2, -0.8, sy) * 0.6);
+  // hot highlight at the crown, through the accent, into the primary at the base (a real gradient,
+  // not a white disc once bloom gets to it)
+  vec3 sunCol = mix(uPal[1], uPal[3], smoothstep(-0.95, 0.15, sy));
+  sunCol = mix(sunCol, uPal[4], smoothstep(0.1, 1.0, sy) * 0.75);
   float disc = smoothstep(uSunR, uSunR - 0.002, r);
   // stripes in the lower half, scrolling down
   float sp = sy * 9.0 + uSunPhase;
   float gap = smoothstep(0.15, -0.9, sy) * 0.42;
   float stripe = step(gap, fract(sp));
   disc *= mix(1.0, stripe, step(sy, 0.15));
-  col += sunCol * disc * (0.75 + uBass * 0.45 + uDrop * 1.5);
-  col += sunCol * exp(-max(r - uSunR, 0.0) * 12.0) * (0.08 + uBass * 0.12 + uDrop * 0.6) * smoothstep(-0.02, 0.02, t + 0.02);
+  col += sunCol * disc * (0.55 + uBass * 0.3 + uDrop * 0.7);
+  col += mix(sunCol, uPal[1], 0.4) * exp(-max(r - uSunR, 0.0) * 12.0) * (0.07 + uBass * 0.1 + uDrop * 0.35) * smoothstep(-0.02, 0.02, t + 0.02);
   // horizon line
   col += uPal[3] * exp(-abs(t) * 260.0) * (0.25 + uEnergy * 0.4);
   o = vec4(col, 1.0);

@@ -17,6 +17,7 @@ export const LYRIC_FONTS = {
 
 const easeOutBack = (x) => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
 const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+const easeOutExpo = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
 const EXIT = 0.32;
 
 export class LyricRenderer {
@@ -36,6 +37,7 @@ export class LyricRenderer {
     this.card = null;
     this.drewLast = false;
     this.supportsFilter = 'filter' in this.ctx;
+    this.supportsSpacing = 'letterSpacing' in this.ctx;
   }
 
   setLines(lines) { this.lines = lines || []; this.cache.clear(); this.scroll = -1; }
@@ -141,7 +143,7 @@ export class LyricRenderer {
       y += size * F.leading;
     }
     const variant = line.index % 4;
-    const lay = { words: placed, angle: [0, -0.022, 0.018, 0][variant], exit: line.index % 3 };
+    const lay = { words: placed, angle: [0, -0.022, 0.018, 0][variant], exit: line.index % 3, enter: [0, 1, 0, 2][line.index % 4] };
     this.cache.set(key, lay);
     return lay;
   }
@@ -261,20 +263,25 @@ export class LyricRenderer {
       else if (lay.exit === 2) sc *= 1 - qe * 0.18;
       ctx.scale(sc, sc);
       ctx.translate(-W / 2, -H / 2 + (lay.exit === 1 ? -qe * H * 0.08 : 0));
+      // entrance grammar varies per line, like an editor would: SLAM (overshoot + blur + echo),
+      // MASK (each word rises out from behind a hard matte) and TRACK (letter-spacing collapses).
+      // Drops always slam.
+      const mode = (f.inDrop || 0) > 0.6 ? 0 : lay.enter;
       for (const w of lay.words) {
         const age = t - (w.t0 - 0.05);
         if (age < 0) continue;
-        const p = clamp(age / 0.18, 0, 1);
-        const e = easeOutBack(p);
-        let s = 1.5 - 0.5 * e;
         const active = t >= w.t0 && t < w.t1;
+        const dur = mode === 0 ? 0.18 : mode === 1 ? 0.26 : 0.34;
+        const p = clamp(age / dur, 0, 1);
+        const e = mode === 0 ? easeOutBack(p) : easeOutExpo(p);
+        let s = mode === 0 ? 1.5 - 0.5 * e : 1;
         if (active) s *= 1 + (f.kick || 0) * 0.05;
-        let alpha = Math.min(1, p * 1.8) * (1 - qe);
+        let alpha = (mode === 1 ? Math.min(1, p * 4) : Math.min(1, p * 1.8)) * (1 - qe);
         if (!active && t >= w.t1) alpha *= 0.92;
         if (alpha <= 0.002) continue;
-        const blur = (1 - p) * H * 0.012 + q * H * 0.014;
+        const blur = (mode === 0 ? (1 - p) * H * 0.012 : mode === 2 ? (1 - p) * H * 0.005 : 0) + q * H * 0.014;
         ctx.save();
-        ctx.translate(w.cx, w.cy + (1 - e) * w.size * 0.12);
+        ctx.translate(w.cx, w.cy + (mode === 0 ? (1 - e) * w.size * 0.12 : 0));
         ctx.scale(s, s);
         ctx.font = this._font(w.size, F);
         ctx.textAlign = 'center';
@@ -285,9 +292,19 @@ export class LyricRenderer {
           g.addColorStop(0, this.accent); g.addColorStop(1, this.accent2);
           ctx.fillStyle = g;
         } else ctx.fillStyle = '#ffffff';
-        ctx.fillText(w.text, 0, w.size * 0.36);
+        let dy = 0;
+        if (mode === 1 && p < 1) {
+          ctx.beginPath();
+          ctx.rect(-w.w * 0.6 - w.size * 0.1, -w.size * 0.62, w.w * 1.2 + w.size * 0.2, w.size * 1.3);
+          ctx.clip();
+          dy = (1 - e) * w.size * 1.25;
+        }
+        const track = mode === 2 && p < 1 && this.supportsSpacing;
+        if (track) ctx.letterSpacing = `${((1 - e) * w.size * 0.32).toFixed(1)}px`;
+        ctx.fillText(w.text, 0, w.size * 0.36 + dy);
+        if (track) ctx.letterSpacing = '0px';
         // impact echo: an outline that bursts out of the word as it lands
-        if (age < 0.4 && q === 0) {
+        if (mode === 0 && age < 0.4 && q === 0) {
           const ea = age / 0.4;
           if (this.supportsFilter) ctx.filter = 'none';
           ctx.globalAlpha = (1 - ea) * 0.55 * alpha;
