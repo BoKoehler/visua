@@ -69,6 +69,28 @@ export class Recorder {
   }
 }
 
+// When hosted where page downloads go through the host (window.claude "downloads" capability),
+// saves are offered through it; elsewhere a plain <a download> is used.
+let dlCap; // undefined = not known yet, null = unavailable
+const hosted = typeof window !== 'undefined' && window.claude && typeof window.claude.use === 'function';
+const dlReady = hosted
+  ? window.claude.use('downloads').then((d) => { dlCap = d; return d; }, () => { dlCap = null; return null; })
+  : Promise.resolve(undefined);
+
+// Resolves true if this page can save files, false if it cannot (the export UI should hide).
+export function canSave() { return dlReady.then((d) => !hosted || !!d); }
+
+// Returns 'saved' | 'started' | 'declined' | 'failed'.
+export async function saveFile(blob, name) {
+  if (dlCap) {
+    try { await dlCap.save({ filename: name, data: blob }); return 'saved'; }
+    catch (e) { return e && e.code === 'declined' ? 'declined' : 'failed'; }
+  }
+  if (hosted) return 'failed';
+  download(blob, name);
+  return 'started';
+}
+
 export function download(blob, name) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

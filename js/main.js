@@ -17,7 +17,7 @@ import { findLyrics, searchLyrics, rankResults } from './lyrics/provider.js';
 import { Timeline, fmtTime } from './ui/timeline.js';
 import { Hud } from './ui/hud.js';
 import { $, seg, range, toggle, toast, loadSettings, saveSettings, fillRange } from './ui/controls.js';
-import { Recorder, ASPECTS, download, recordingSupported } from './recorder.js';
+import { Recorder, ASPECTS, saveFile, canSave, recordingSupported } from './recorder.js';
 
 const body = document.body;
 const coarse = matchMedia('(pointer: coarse)').matches;
@@ -449,7 +449,7 @@ engine.addEventListener('liveended', () => { exitToLanding(); toast('Capture end
 
 // ---------------------------------------------------------------- recording
 async function startRecording(whole = false) {
-  if (state.recording) return;
+  if (state.recording || $('btnRec').hidden) return;
   if (!recordingSupported()) { toast('Video recording is not supported in this browser.', { err: true }); return; }
   if (engine.mode === 'none') { toast('Load a track first'); return; }
   state.recording = true;
@@ -481,8 +481,11 @@ async function stopRecording() {
   resize();
   if (res && res.blob.size) {
     const base = (state.track && state.track.title ? state.track.title : 'visua').replace(/[\\/:*?"<>|]+/g, '').slice(0, 80);
-    download(res.blob, `${base} — VISUA ${settings.aspect.replace(':', 'x')}.${res.ext}`);
-    toast(`Saved ${(res.blob.size / 1048576).toFixed(1)} MB ${res.ext.toUpperCase()}`);
+    const mb = (res.blob.size / 1048576).toFixed(1);
+    const out = await saveFile(res.blob, `${base} - VISUA ${settings.aspect.replace(':', 'x')}.${res.ext}`);
+    if (out === 'saved' || out === 'started') toast(`Saved ${mb} MB ${res.ext.toUpperCase()}`);
+    else if (out === 'declined') toast('Export cancelled');
+    else toast('The video could not be saved here.', { err: true });
   }
 }
 function toggleRecording() { return state.recording ? stopRecording() : startRecording(false); }
@@ -645,7 +648,16 @@ $('btnTab').addEventListener('click', () => startLive('tab'));
 $('btnTab2').addEventListener('click', () => startLive('tab'));
 $('btnMic').addEventListener('click', () => startLive('mic'));
 $('btnMic2').addEventListener('click', () => startLive('mic'));
-if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { $('btnTab').hidden = true; $('btnTab2').hidden = true; }
+// Hide inputs this browser or embedding frame does not allow.
+const policy = document.featurePolicy || document.permissionsPolicy;
+const allowed = (feat) => !policy || !policy.allowsFeature || policy.allowsFeature(feat);
+if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia || !allowed('display-capture')) { $('btnTab').hidden = true; $('btnTab2').hidden = true; }
+if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !allowed('microphone')) { $('btnMic').hidden = true; $('btnMic2').hidden = true; }
+canSave().then((ok) => {
+  if (ok) return;
+  for (const id of ['btnRec', 'btnRec2', 'btnExportSong']) $(id).hidden = true;
+  document.querySelector('[data-tab=export]').hidden = true;
+});
 
 // drag & drop
 let dragDepth = 0;
