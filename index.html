@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>VISUA — Audio-reactive visual engine</title>
+  <meta name="claude:search" content="VISUA is a full-screen music visualizer: open an audio file or play the demo and it maps the song (tempo, key, builds and drops) and cuts animated visuals to it, with synced lyrics typeset like a lyric video. Dark glass interface over glowing particles, fluid ink, a neon horizon and a light tunnel. Also known as an audio-reactive visualizer, music video generator or lyric video maker.">
+  <meta name="description" content="VISUA reads the whole song — beats, drops, builds, key and lyrics — and cuts a live music visual to it like an editor would.">
+  <meta name="theme-color" content="#05060a">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2363d4ff'/%3E%3Cstop offset='1' stop-color='%23ff4fd8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%2306070d'/%3E%3Cpath d='M14 18 L32 48 L50 18' fill='none' stroke='url(%23g)' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="landing">
+  <div id="stage"><canvas id="gl" aria-label="Music visual"></canvas></div>
+
+  <div id="ui">
+    <header class="top">
+      <div class="brand" title="VISUA">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M14 18 L32 48 L50 18" /></svg>
+        <span>VISUA</span>
+      </div>
+
+      <div class="track glass" id="track" hidden>
+        <div class="art" id="artWrap"><img id="art" alt=""></div>
+        <div class="meta">
+          <div class="title" id="title">—</div>
+          <div class="artist" id="artist"></div>
+        </div>
+      </div>
+
+      <div class="telemetry glass" id="telemetry" hidden>
+        <div class="tl-row">
+          <div class="stat"><b id="bpm">—</b><i>BPM</i></div>
+          <div class="stat"><b id="key">—</b><i>KEY</i></div>
+          <div class="stat wide"><b id="section">—</b><i>SECTION</i></div>
+        </div>
+        <div class="tl-row">
+          <div class="beats" id="beats"><span></span><span></span><span></span><span></span></div>
+          <div class="hits"><span id="hKick">KICK</span><span id="hSnare">SNARE</span><span id="hHat">HAT</span></div>
+        </div>
+        <canvas id="miniSpec" width="240" height="40"></canvas>
+        <div class="meter"><i id="tension"></i><i id="energy"></i></div>
+      </div>
+    </header>
+
+    <section id="landing">
+      <h1 class="wordmark" aria-label="VISUA"><span>V</span><span>I</span><span>S</span><span>U</span><span>A</span></h1>
+      <p class="tagline">Reads the whole song — beats, builds, drops, key and lyrics — and cuts the visuals to it like an editor.</p>
+      <div class="drop glass" id="dropzone">
+        <div class="drop-ring" aria-hidden="true"></div>
+        <div class="drop-title">Drop a track</div>
+        <div class="drop-sub">MP3 · WAV · FLAC · M4A · OGG &nbsp;·&nbsp; analysed on your device, never uploaded</div>
+        <div class="actions">
+          <button class="btn primary" id="btnOpen"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>Open file</button>
+          <button class="btn" id="btnDemo"><svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>Play demo</button>
+          <button class="btn" id="btnTab"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Capture tab audio</button>
+          <button class="btn" id="btnMic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Microphone</button>
+        </div>
+      </div>
+      <div class="hints"><kbd>Space</kbd> play <kbd>←</kbd><kbd>→</kbd> seek <kbd>1</kbd>–<kbd>6</kbd> scenes <kbd>A</kbd> auto-director <kbd>L</kbd> lyrics <kbd>F</kbd> fullscreen <kbd>H</kbd> hide UI</div>
+    </section>
+
+    <div id="progress" class="glass" hidden>
+      <div class="p-label"><span id="pStage">Reading the song</span><span id="pPct">0%</span></div>
+      <div class="p-bar"><i id="pBar"></i></div>
+    </div>
+
+    <footer class="dock glass" id="dock" hidden>
+      <div class="row transport">
+        <button class="icon-btn play" id="btnPlay" aria-label="Play / pause">
+          <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+          <svg class="i-pause" viewBox="0 0 24 24"><path d="M8 5h3v14H8zM13 5h3v14h-3z"/></svg>
+        </button>
+        <span class="time" id="tCur">0:00</span>
+        <div class="timeline" id="timeline">
+          <canvas id="tlCanvas"></canvas>
+          <div class="tl-hover" id="tlHover"></div>
+        </div>
+        <span class="time" id="tDur">0:00</span>
+        <div class="live-pill" id="livePill" hidden><i></i><span id="liveLabel">LIVE</span></div>
+        <div class="vol">
+          <button class="icon-btn small" id="btnMute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+          <input type="range" id="vol" min="0" max="1" step="0.01" value="0.9" aria-label="Volume">
+        </div>
+      </div>
+      <div class="row controls">
+        <div class="scenes" id="scenes"></div>
+        <div class="spacer"></div>
+        <div class="seg" id="lyricSeg" role="group" aria-label="Lyric style"></div>
+        <button class="chip rec" id="btnRec" title="Record video (R)"><i></i>REC</button>
+        <button class="icon-btn small" id="btnSettings" aria-label="Settings" title="Settings (S)"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+        <button class="icon-btn small" id="btnFull" aria-label="Fullscreen" title="Fullscreen (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+      </div>
+    </footer>
+
+    <aside id="drawer" class="glass" aria-hidden="true">
+      <div class="drawer-head">
+        <div class="tabs" id="tabs">
+          <button data-tab="visual" class="on">Visual</button>
+          <button data-tab="lyrics">Lyrics</button>
+          <button data-tab="audio">Audio</button>
+          <button data-tab="export">Export</button>
+        </div>
+        <button class="icon-btn small" id="btnCloseDrawer" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="drawer-body">
+        <div class="pane on" data-pane="visual">
+          <div class="field"><label>Director</label>
+            <div class="toggles">
+              <label class="tog"><input type="checkbox" id="optAuto" checked><span></span>Auto-direct scenes to the song</label>
+              <label class="tog"><input type="checkbox" id="optCuts" checked><span></span>Camera cuts on phrases</label>
+            </div>
+          </div>
+          <div class="field"><label>Palette</label><div class="palettes" id="palettes"></div></div>
+          <div class="field"><label>Edit intensity <output id="oFx"></output></label><input type="range" id="optFx" min="0" max="1.5" step="0.05"></div>
+          <div class="field"><label>Bloom <output id="oBloom"></output></label><input type="range" id="optBloom" min="0" max="2" step="0.05"></div>
+          <div class="field"><label>Chromatic aberration <output id="oChroma"></output></label><input type="range" id="optChroma" min="0" max="2" step="0.05"></div>
+          <div class="field"><label>Film grain <output id="oGrain"></output></label><input type="range" id="optGrain" min="0" max="2" step="0.05"></div>
+          <div class="field">
+            <div class="toggles">
+              <label class="tog"><input type="checkbox" id="optTrails"><span></span>Echo trails on drops</label>
+              <label class="tog"><input type="checkbox" id="optGlitch"><span></span>Glitch hits</label>
+              <label class="tog"><input type="checkbox" id="optLetterbox"><span></span>Cinematic letterbox</label>
+              <label class="tog"><input type="checkbox" id="optReduce"><span></span>Reduce flashing</label>
+            </div>
+          </div>
+          <div class="field"><label>Quality</label><div class="seg small" id="qualitySeg"></div></div>
+          <div class="field"><label>Max resolution</label><div class="seg small" id="resSeg"></div></div>
+        </div>
+
+        <div class="pane" data-pane="lyrics">
+          <div class="lyr-status" id="lyrStatus">No lyrics loaded</div>
+          <div class="field"><label>Style</label><div class="seg small" id="lyricSeg2"></div></div>
+          <div class="field"><label>Typeface</label><div class="seg small" id="fontSeg"></div></div>
+          <div class="field"><label>Size <output id="oLSize"></output></label><input type="range" id="optLSize" min="0.6" max="1.4" step="0.02"></div>
+          <div class="field"><label>Sync offset <output id="oLOff"></output></label>
+            <div class="nudge"><button class="chip" id="offMinus">−50 ms</button><input type="range" id="optLOff" min="-2" max="2" step="0.01"><button class="chip" id="offPlus">+50 ms</button></div>
+          </div>
+          <div class="field" id="liveSyncField" hidden><label>Live capture sync</label>
+            <button class="btn small" id="btnLiveSync">Tap when the song starts</button>
+          </div>
+          <div class="field"><label>Find synced lyrics</label>
+            <div class="search">
+              <input id="qTitle" placeholder="Title" autocomplete="off">
+              <input id="qArtist" placeholder="Artist" autocomplete="off">
+              <button class="btn small primary" id="btnSearch">Search</button>
+            </div>
+            <div class="results" id="results"></div>
+          </div>
+          <div class="field">
+            <label class="tog"><input type="checkbox" id="optOnline" checked><span></span>Look up lyrics and cover art online</label>
+          </div>
+          <div class="field row-btns">
+            <button class="btn small" id="btnLoadLrc">Load .lrc file</button>
+            <button class="btn small ghost" id="btnClearLyrics">Clear</button>
+          </div>
+          <p class="note">Synced lyrics come from tags in your file or from LRCLIB, an open community database. Missing cover art is matched on iTunes or the Cover Art Archive. Only the title and artist are sent; the audio never leaves your device. Word timing is refined against the vocal onsets VISUA detects.</p>
+        </div>
+
+        <div class="pane" data-pane="audio">
+          <div class="field"><label>Reactivity <output id="oSens"></output></label><input type="range" id="optSens" min="0.5" max="2" step="0.05"></div>
+          <div class="field"><label>A/V sync <output id="oAv"></output></label><input type="range" id="optAv" min="-0.3" max="0.3" step="0.005"></div>
+          <div class="field"><label>Song map</label><div class="songmap" id="songmap"><span class="muted">Load a file to see its structure.</span></div></div>
+          <div class="field row-btns">
+            <button class="btn small" id="btnOpen2">Open another file</button>
+            <button class="btn small" id="btnTab2">Capture tab</button>
+            <button class="btn small" id="btnMic2">Microphone</button>
+          </div>
+        </div>
+
+        <div class="pane" data-pane="export">
+          <div class="field"><label>Frame</label><div class="seg small" id="aspectSeg"></div></div>
+          <div class="field row-btns">
+            <button class="btn small primary" id="btnRec2"><i class="dot"></i>Record from here</button>
+            <button class="btn small" id="btnExportSong">Export whole song</button>
+          </div>
+          <p class="note">Recording captures the visual with lyrics and the audio, without the interface. Vertical 9:16 is ready for Reels, TikTok and Shorts. Recording runs in real time.</p>
+        </div>
+      </div>
+    </aside>
+
+    <div id="recBadge" hidden><i></i><span id="recTime">REC 0:00</span></div>
+    <div id="toasts" aria-live="polite"></div>
+    <div id="dragOverlay" hidden><div>Drop to play</div></div>
+    <input type="file" id="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.lrc" hidden>
+    <input type="file" id="lrcFile" accept=".lrc,.txt" hidden>
+  </div>
+
+  <noscript><div class="nojs">VISUA needs JavaScript and WebGL2.</div></noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
