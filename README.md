@@ -41,16 +41,23 @@ Most visualizers react to loudness in the moment. VISUA knows what is coming nex
 - Post-processing:
   - mip-chain bloom, ACES tonemapping, chromatic aberration, grain, vignette and letterbox;
   - edit moves: zoom punches, shake and roll, glitch slices, flashes, inversion, echo trails;
-  - fade, zoom, glitch and dissolve transitions.
+  - transitions: a light crossfade that brings in the next scene's highlights first, a zoom punch-through, RGB-tearing glitch slices and an ink dissolve with a palette-coloured edge;
+  - drops land as one white frame that clears in about 0.2 s, then the camera keeps moving with the impact.
 - Adaptive resolution keeps the frame rate up, and the Reduce flashing option tones down strobing.
 
 **Lyrics**
 - Sources, in order: synced lyrics embedded in the file (ID3 SYLT, or LRC inside USLT, FLAC or MP4 tags), then an automatic lookup on [LRCLIB](https://lrclib.net), then manual search or your own `.lrc` file. Enhanced LRC word timing is supported.
 - Line-synced lyrics get word timing estimated from syllables, then snapped to detected vocal onsets.
-- **EDIT**: kinetic poster typography. Rows are scaled to a common width, words slam in as they are sung, and key words take the accent colour.
+- **EDIT**: kinetic poster typography. Rows are scaled to a common width and key words take the accent colour. Words enter as they are sung, and each line picks an entrance: slam (overshoot, blur and an outline echo), mask-rise (out from behind a matte) or tracking (letter spacing collapses). Drops always slam.
+- Text stays readable on any scene: the glyphs are composited after tone mapping, over a contact shadow and a scrim that deepens on bright backgrounds.
 - **KARAOKE**: soft word-fill sweep, held notes lift and glow, neighbouring lines are softly blurred, spring scrolling.
-- **MINIMAL**: a single clean line.
+- **MINIMAL**: a single clean line over a soft bottom gradient (karaoke gets a side gradient).
 - Four typefaces, adjustable size and sync offset, and a title card at the start of each track.
+
+**Cover art and colour**
+- Embedded artwork is used first. Without it, VISUA looks the cover up on the iTunes Search API, then MusicBrainz and the Cover Art Archive, preferring the original release over remix or live covers.
+- The palette is extracted from the cover (k-means in a perceptual space; black-and-white covers get a tinted monochrome palette). With no cover at all, it follows the song's key.
+- Online lookups send only the title, artist and duration. The audio never leaves your device. One switch in Settings → Lyrics turns all lookups off.
 
 **Interface**
 - Glass interface that hides itself while the music plays.
@@ -107,6 +114,7 @@ js/audio/                     engine (playback + capture), analyzer (live), beat
                               analysis-worker (offline song map), conductor (merged song state), demo
 js/gfx/                       gl helpers, renderer, post-FX, director, palette, scenes/*
 js/lyrics/                    LRC parser, tag reader, LRCLIB client, word timing, typesetter
+js/meta/                      cover-art lookup
 js/ui/                        timeline, telemetry HUD, controls
 assets/demo/                  procedurally generated demo track + word-timed LRC
 fonts/                        self-hosted, SIL Open Font License
@@ -115,6 +123,7 @@ fonts/                        self-hosted, SIL Open Font License
 ## Credits
 
 - Synced lyrics: [LRCLIB](https://lrclib.net), an open, community-run lyrics database.
+- Cover art: the [iTunes Search API](https://performance-partners.apple.com/search-api), [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org).
 - Fonts (SIL Open Font License):
   - Geist and Geist Mono, by Vercel;
   - Anton, by Vernon Adams;

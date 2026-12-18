@@ -13,7 +13,7 @@ import { LyricRenderer, LYRIC_FONTS } from './lyrics/render.js';
 import { parseLRC } from './lyrics/lrc.js';
 import { prepareLines } from './lyrics/timing.js';
 import { readTags } from './lyrics/tags.js';
-import { findLyrics, searchLyrics, rankResults } from './lyrics/provider.js';
+import { findLyrics, searchLyrics, rankResults, norm } from './lyrics/provider.js';
 import { findArtwork } from './meta/artwork.js';
 import { Timeline, fmtTime } from './ui/timeline.js';
 import { Hud } from './ui/hud.js';
@@ -240,9 +240,10 @@ async function manualSearch() {
       b.addEventListener('click', () => {
         if (!applyLyrics(parseLRC(r.syncedLyrics).lines, 'LRCLIB')) return;
         toast(`Lyrics loaded · ${r.trackName}`);
-        if (engine.mode === 'live') {
-          $('title').textContent = r.trackName; $('artist').textContent = r.artistName;
-          if (state.track) Object.assign(state.track, { title: r.trackName, artist: r.artistName });
+        // live input and untagged files only had a guess for a name: take the one the user picked
+        if (engine.mode === 'live' || (state.track && !state.track.fromTags)) {
+          setTrackMeta(r.trackName, r.artistName);
+          if (state.track) Object.assign(state.track, { title: r.trackName, artist: r.artistName, album: r.albumName });
         }
         if (!state.art) lookupArt({ title: r.trackName, artist: r.artistName, album: r.albumName, duration: r.duration }, state.token);
       });
@@ -295,22 +296,32 @@ function setTrackMeta(title, artist) {
 
 function setArtImage(img, src) {
   state.art = img;
-  $('art').src = src;
+  const el = $('art');
+  el.crossOrigin = 'anonymous'; // same request mode as the lookup, so the cover is fetched once
+  el.src = src;
   renderer.setArt(img);
   autoPalette();
 }
 
 async function lookupArt(q, token) {
   if (!settings.online || !q.title) return;
+  // the filename guess and LRCLIB's answer are often the same song: never look it up twice
+  const key = `${token}|${norm(q.title)}|${norm(q.artist)}`;
+  if (state.artKey === key) return;
   if (state.artAbort) state.artAbort.abort();
   const ac = new AbortController();
-  state.artAbort = ac;
+  state.artAbort = ac; state.artKey = key;
   try {
     const found = await findArtwork(q, ac.signal);
     if (!found || token !== state.token || state.art) return;
     setArtImage(found.img, found.url);
     toast(`Cover art matched · ${found.album || found.title} (${found.source})`);
-  } catch (e) { /* aborted or offline: keep the key palette */ }
+  } catch (e) {
+    // aborted or offline: keep the key palette (and allow a retry of the same query later)
+    if (state.artKey === key && state.artAbort === ac) state.artKey = null;
+  } finally {
+    if (state.artAbort === ac) state.artAbort = null;
+  }
 }
 
 async function setArtFromBlob(blob) {
@@ -352,7 +363,7 @@ async function loadTrack({ arrayBuffer = null, name = '', buffer = null, meta = 
   timeline.setDuration(buffer.duration);
   $('tDur').textContent = fmtTime(buffer.duration);
   $('songmap').innerHTML = '<span class="muted">Mapping the song…</span>';
-  state.track = { title: tags.title, artist: tags.artist, album: tags.album, duration: buffer.duration };
+  state.track = { title: tags.title, artist: tags.artist, album: tags.album, duration: buffer.duration, fromTags: tags.fromTags };
   setTrackMeta(tags.title, tags.artist);
   await setArtFromBlob(tags.picture || null);
   autoPalette();

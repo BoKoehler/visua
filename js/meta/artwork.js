@@ -73,8 +73,13 @@ function score(cand, { title, artist, album, duration }) {
   if (/karaoke|tribute|made famous|in the style of|cover version/i.test(`${cand.album} ${cand.artist}`)) s -= 1.5;
   // with no artist to go on, only a duration match can tell same-named songs apart
   const durOk = duration && cand.duration && Math.abs(cand.duration - duration) < 3;
-  return { s, ok: st >= 0.85 && (artist ? sa >= 0.5 : !!durOk) };
+  // a remix / live / sped-up release usually has its own cover: only use one when nothing else fits
+  const alt = ALT.test(`${cand.title} ${cand.album}`) && !ALT.test(`${title} ${album || ''}`);
+  if (alt) s -= 1.2;
+  return { s, alt, ok: st >= 0.85 && (artist ? sa >= 0.5 : !!durOk) };
 }
+
+const ALT = /\b(remix|rmx|live|acoustic|instrumental|sped ?up|slowed|reverb|nightcore|8d|karaoke|cover|version|edit|demo|mix)\b/i;
 
 async function fromITunes(q, signal) {
   const term = `${q.artist || ''} ${q.title}`.trim();
@@ -88,9 +93,9 @@ async function fromITunes(q, signal) {
     })
     .filter((x) => x.ok)
     .sort((a, b) => b.s - a.s);
-  return ranked.slice(0, 2).map(({ r }) => ({
+  return ranked.slice(0, 3).map(({ r, alt }) => ({
     url: r.artworkUrl100.replace(/\/\d+x\d+(bb)?\.(jpg|png|webp)$/i, '/1000x1000bb.jpg'),
-    album: r.collectionName, artist: r.artistName, title: r.trackName, source: 'iTunes',
+    album: r.collectionName, artist: r.artistName, title: r.trackName, source: 'iTunes', alt,
   }));
 }
 
@@ -102,7 +107,8 @@ async function fromMusicBrainz(q, signal) {
   const out = [];
   for (const rec of data.recordings || []) {
     const cand = { title: rec.title, artist: (rec['artist-credit'] || []).map((a) => a.name).join(' '), album: '', duration: rec.length ? rec.length / 1000 : 0 };
-    if (!score(cand, q).ok) continue;
+    const sc = score(cand, q);
+    if (!sc.ok || sc.alt) continue;
     const releases = (rec.releases || []).slice().sort((a, b) => {
       const w = (r) => (r.status === 'Official' ? 0 : 2) + (/album|single|ep/i.test(r['release-group']?.['primary-type'] || '') ? 0 : 1) + (r['release-group']?.['secondary-types']?.length ? 1 : 0);
       return w(a) - w(b);
@@ -120,15 +126,23 @@ async function fromMusicBrainz(q, signal) {
 export async function findArtwork({ title, artist, album, duration }, signal) {
   if (!title || title === 'Untitled') return null;
   const q = { title, artist, album, duration };
-  for (const provider of [fromITunes, fromMusicBrainz]) {
-    let cands = [];
-    try { cands = await provider(q, signal); } catch (e) { if (signal && signal.aborted) throw e; continue; }
+  const tryLoad = async (cands) => {
     for (const c of cands) {
       try {
         const img = await loadImage(c.url, signal);
         if (img.naturalWidth >= 64) return { img, ...c };
       } catch (e) { if (signal && signal.aborted) throw e; }
     }
+    return null;
+  };
+  // the original release's cover from either source beats an alternate version's cover
+  let later = [];
+  for (const provider of [fromITunes, fromMusicBrainz]) {
+    let cands = [];
+    try { cands = await provider(q, signal); } catch (e) { if (signal && signal.aborted) throw e; continue; }
+    later = later.concat(cands.filter((c) => c.alt));
+    const hit = await tryLoad(cands.filter((c) => !c.alt));
+    if (hit) return hit;
   }
-  return null;
+  return tryLoad(later);
 }
